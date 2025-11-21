@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<meta name="format-detection" content="telephone=no" />
+<title>The Geme Quiz Game</title>
+<style>
+  :root { --bg:#0b1020; --panel:#121a35; --accent:#36d1ff; --danger:#ff4560; --ok:#4cd964; --text:#e9f1ff; }
+  * { box-sizing: border-box; }
+  /* iOSの選択/辞書メニューを完全抑止 */
+  *, *::before, *::after { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, 'Noto Sans JP', sans-serif; background:var(--bg); color:var(--text); overflow:hidden; }
+
+  .wrap { display:grid; grid-template-rows: 16% 84%; height: 100dvh; max-height:100dvh; }
+  header { background: linear-gradient(180deg, #111a33 0%, #0f1730 100%); padding:6px 8px; border-bottom:1px solid #22305d; }
+  header .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  header button { background:#1b2a57; border:1px solid #2c4490; color:#cfe7ff; padding:8px 12px; border-radius:12px; font-weight:700; cursor:pointer; font-size:14px; }
+  header .stats { margin-left:auto; display:flex; gap:8px; align-items:center; }
+  .pill { padding:6px 10px; border-radius:999px; background:#0f224b; border:1px solid #20408f; font-size:14px; }
+  #lifePill.pulse { animation: lifePulse 1s ease-out; box-shadow:0 0 0 0 rgba(255,192,203,0.7); }
+  @keyframes lifePulse { 0% { box-shadow:0 0 0 0 rgba(255,192,203,0.9); transform:scale(1); } 50% { box-shadow:0 0 24px 6px rgba(255,192,203,0.7); transform:scale(1.03); } 100% { box-shadow:0 0 0 0 rgba(255,192,203,0); transform:scale(1); } }
+
+  .zone { display:grid; grid-template-rows:auto 1fr; gap:4px; height:100%; min-height:0; }
+  .quiz { padding:6px 8px; background:#121a35; border-bottom:1px solid #20315f; min-height:0; }
+  .quiz *, header * { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  .q-text { font-size: clamp(12px, 1.6vw, 18px); line-height:1.28; font-weight:800; margin-bottom:6px; }
+  .choices { display:grid; grid-template-columns:1fr 1fr; gap:4px; }
+  .choice { background:#0f1b3b; border:1px solid #223b7a; padding:6px; border-radius:10px; min-height:36px; display:flex; gap:6px; align-items:center; }
+  .badge { width:22px; height:22px; border-radius:6px; display:inline-grid; place-items:center; font-weight:900; font-size:12px; }
+  .bA { background:#2b8aff; } .bB { background:#ff8a2b; } .bC { background:#4bc96f; } .bD { background:#d34bff; }
+  .choice span { flex:1; font-size: clamp(12px, 1.6vw, 16px); }
+
+  .playArea { position:relative; min-height:0; }
+  canvas { display:block; width:100%; height:100%; background: radial-gradient(1200px 60% at 50% -10%, #19306b 0%, #071024 60%, #060a18 100%); touch-action:none; }
+
+  .resultPanel { position:absolute; inset:auto 6px 6px 6px; margin:auto; width:min(96%, 600px); background:#0e1a3b; border:1px solid #2a3f7a; border-radius:16px; padding:14px; display:none; z-index:3; text-align:center; }
+  .resultPanel.show { display:block; }
+  .resultPanel h3 { margin:0 0 8px; font-size:22px; }
+  .resultPanel p { margin:0 0 10px; font-size:16px; opacity:.9; }
+  .resultPanel button { background:#1f7acb; border:1px solid #44aaff; color:#cfe7ff; padding:14px 18px; border-radius:12px; font-weight:900; font-size:18px; min-width:200px; }
+
+  .flash { position:absolute; inset:0; background:rgba(255,0,0,0.28); pointer-events:none; opacity:0; transition:opacity .08s; z-index:4; }
+  .flash.show { opacity:1; }
+
+  .overlay { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.75); z-index:10; }
+  .overlay.show { display:flex; }
+  .card { background:#101a39; border:1px solid #2a3f7a; border-radius:20px; padding:24px; width:min(92%, 760px); text-align:center; box-shadow:0 10px 30px rgba(0,0,0,.5); }
+  .card h1 { margin:0 0 8px; font-size:40px; letter-spacing:1px; }
+  .card .big { font-size:52px; font-weight:900; margin:10px 0 0; color:#8ee6ff; }
+  .card .sub { opacity:.9; margin:6px 0 0; font-size:16px; }
+  .card button { margin-top:14px; background:#1f7acb; border:1px solid #44aaff; color:#cfe7ff; padding:12px 18px; border-radius:12px; font-weight:900; font-size:18px; }
+
+  /* === 仮想スティック（小型・半透明・左右可変） === */
+  #joystickBase {
+    position:absolute; bottom:24px; right:auto; left:auto; width:110px; height:110px; z-index:2;
+    background:rgba(255,255,255,0.06); border:1px solid rgba(142,230,255,0.35); border-radius:50%;
+    backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+    touch-action:none; opacity:.6;
+    transition:left .2s ease, right .2s ease, opacity .2s ease;
+  }
+  #joystickKnob {
+    position:absolute; left:50%; top:50%; width:48px; height:48px; border-radius:50%;
+    background:rgba(142,230,255,0.35); border:1px solid rgba(142,230,255,0.7);
+    transform:translate(-50%,-50%);
+  }
+  #joystickBase.hidden { display:none; }
+  #joystickBase.pos-right { right:16px; left:auto; }
+  #joystickBase.pos-left  { left:16px; right:auto; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="row">
+        <button id="startBtn">スタート</button>
+        <button id="controlBtn" title="操作モード切替">操作モード：タップ追従</button>
+        <div class="stats">
+          <div class="pill">SCORE: <span id="score">0</span></div>
+          <div class="pill" id="lifePill">LIFE: <span id="lives">❤❤❤</span></div>
+          <div class="pill">Q <span id="qIndex">0</span>/<span id="qTotal">0</span></div>
+        </div>
+      </div>
+    </header>
+
+    <section class="zone">
+      <div class="quiz">
+        <div class="q-text" id="qText">内蔵サンプル or 同じフォルダの <b>quiz.csv</b> を自動読み込みします。スタートボタンで開始。</div>
+        <div class="choices">
+          <div class="choice"><div class="badge bA">A</div><span id="cA">—</span></div>
+          <div class="choice"><div class="badge bB">B</div><span id="cB">—</span></div>
+          <div class="choice"><div class="badge bC">C</div><span id="cC">—</span></div>
+          <div class="choice"><div class="badge bD">D</div><span id="cD">—</span></div>
+        </div>
+      </div>
+      <div class="playArea" id="play">
+        <canvas id="game"></canvas>
+        <div id="flash" class="flash"></div>
+        <div id="resultPanel" class="resultPanel" role="button" aria-label="次の問題へ">
+          <h3 id="resultTitle">結果</h3>
+          <p id="resultDesc">—</p>
+          <button id="nextBtn">次の問題へ</button>
+        </div>
+        <!-- 仮想スティック -->
+        <div id="joystickBase" class="hidden pos-right">
+          <div id="joystickKnob"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="overlay" class="overlay">
+    <div class="card" role="dialog" aria-modal="true">
+      <h1 id="ovTitle">クリア！</h1>
+      <div class="sub">最終スコア</div>
+      <div id="ovScore" class="big">0</div>
+      <div id="ovDetail" class="sub">—</div>
+      <button id="retryBtn">もう一度</button>
+    </div>
+  </div>
+
+<script>
+  // ======= Elements & State =======
+  const qText = document.getElementById('qText');
+  const cA = document.getElementById('cA'), cB = document.getElementById('cB'), cC = document.getElementById('cC'), cD = document.getElementById('cD');
+  const qIndexEl = document.getElementById('qIndex'), qTotalEl = document.getElementById('qTotal');
+  const livesEl = document.getElementById('lives'), scoreEl = document.getElementById('score');
+  const lifePill = document.getElementById('lifePill');
+  const resultPanel = document.getElementById('resultPanel'), resultTitle = document.getElementById('resultTitle'), resultDesc = document.getElementById('resultDesc');
+  const nextBtn = document.getElementById('nextBtn');
+  const overlay = document.getElementById('overlay');
+  const ovScore = document.getElementById('ovScore');
+  const ovDetail = document.getElementById('ovDetail');
+  const flash = document.getElementById('flash');
+  const joystickBase = document.getElementById('joystickBase');
+  const joystickKnob = document.getElementById('joystickKnob');
+  const controlBtn = document.getElementById('controlBtn');
+
+  // 仮想座標
+  const VW = 360, VH = 640; let scale = 1, offX = 0, offY = 0, DPR = (window.devicePixelRatio||1);
+
+  let questions = [], qi = 0, lives = 3, score = 0, awaitingConfirm = false, running=false;
+  let invincibleUntil = 0, canRetryAt = 0, streak = 0;
+  const MAX_LIVES = 3;
+
+  // カウントダウン
+  let roundFrozen = false, countdownStartMs = 0; const COUNTDOWN_MS = 3000;
+
+  // 境界
+  const MOVE_MARGIN = { l:16, r:16, t:24, b:16 };
+  function getMoveBounds(){ return { x: MOVE_MARGIN.l, y: MOVE_MARGIN.t, w: VW - MOVE_MARGIN.l - MOVE_MARGIN.r, h: VH - MOVE_MARGIN.t - MOVE_MARGIN.b }; }
+  let showMoveHintPreGame = true;
+
+  // アイテム
+  let currentItem = null; let carryItemType = null; let slowFactor = 1; let effectMsgText = ''; let effectMsgUntil = 0;
+
+  function setLives(n){ lives = Math.max(0, Math.min(MAX_LIVES, n)); const hearts='❤'.repeat(Math.max(0,lives)); livesEl.textContent = hearts||'0'; }
+  function setScore(n){ score = n; scoreEl.textContent = score; }
+  function addScore(delta){ setScore(score + delta); }
+
+  function loadQuestion(i){
+    if(!questions.length) return;
+    if(i >= questions.length){ endGame(true); return; }
+    qi = i; const q = questions[qi];
+
+    const pairs = [{L:'A',txt:q.A},{L:'B',txt:q.B},{L:'C',txt:q.C},{L:'D',txt:q.D}];
+    for(let j=pairs.length-1;j>0;j--){ const k=(Math.random()*(j+1))|0; [pairs[j],pairs[k]]=[pairs[k],pairs[j]]; }
+    cA.textContent=pairs[0].txt; cB.textContent=pairs[1].txt; cC.textContent=pairs[2].txt; cD.textContent=pairs[3].txt;
+
+    const origCorrect=(q.correct||'').toUpperCase(); const idx=pairs.findIndex(p=>p.L===origCorrect);
+    q.correctShuffled=['A','B','C','D'][Math.max(0,idx)];
+
+    qText.textContent = q.question;
+    qIndexEl.textContent = (qi+1);
+    qTotalEl.textContent = questions.length;
+  }
+
+  // ======= CSV auto-load =======
+  function parseCSV(text){ const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim().length); const out = []; for(const l of lines){ const parts = l.split(','); if(parts.length < 6) continue; const [question,A,B,C,D,correctRaw] = parts; const correct = (correctRaw||'').trim().toUpperCase().charAt(0); if('ABCD'.includes(correct)) out.push({question,A,B,C,D,correct}); } return out; }
+ 
+  const sampleCSV = `『ボンバーマン』シリーズで先に敗退したプレイヤーが外野から爆弾を投げ入れるシステムの名前はどれ？,みそボン,すみボン,そとボン,ちりボン,A
+任天堂のゲーム機「Wii」のソフトのうち、最も売上本数が多いのはどれ？,WiiSports,マリオカートWii,大乱闘スマッシュブラザーズX,WiiFit,A
+『NieR:Automata』の主人公である冷静沈着な性格と黒いアイマスク姿が特徴の戦闘用アンドロイドの通称はどれ？,2B,9S,A2,C4,A
+『ファイアーエムブレム』シリーズの多くにおいて、剣、斧とともに三すくみの強弱関係を成している武器はどれ？,槍,盾,鞭,ブーメラン,A
+『Shadowverse』で9つのクラスのいずれにも属さずどのクラスのデッキにも編成することができるカード群を指すのはどれ？,ニュートラル,バニラ,コモン,ロイヤル,A
+竜の血を継ぐ主人公を操作してオープンワールドの世界を自由に冒険できる、2011年発売の『The Elder Scrolls』シリーズ第5作目のタイトルはどれ？,Skyrim,El Shaddai,Fallout,Witcher,A
+『逆転裁判』シリーズの法廷パートで、尋問中の証人から証言の内容をより詳しく引き出すためのコマンドはどれ？,ゆさぶる,たずねる,ききだす,あばく,A
+『レイトン教授』シリーズのゲーム版で、レイトン教授の声を演じる俳優はだれ？,大泉洋,大沢たかお,渡部篤郎,小栗旬,A
+『桃太郎電鉄』シリーズで、プラス駅に止まったときにもらえるお金が最も多くなるのはどの季節？,夏,春,秋,冬,A
+2012年に「世界でいちばん問題数が多いトリビアビデオゲーム」としてギネス世界記録認定試験されたゲームはどれ？,クイズマジックアカデミー,クイズH.Q.,Answer×Answer,みんなで早押しクイズ,A
+「ニンテンドーゲームキューブ」に対して開発時に付けられていたコードネームはどれ？,ドルフィン,マトリックス,バイオレット,アトランティス,A
+『アイドルマスター』シリーズにおける主人公の肩書きで、同シリーズファンを指す呼称にもなっているのはどれ？,プロデューサー,マネージャー,ディレクター,コーディネーター,A
+『太鼓の達人』シリーズのキャラクター「どんちゃん」の苗字はどれ？,和田,多田,勝田,八田,A
+『ぷよぷよ』シリーズで、相手からの予告おじゃまぷよを自分の攻撃により打ち消すことができるシステムの名称はどれ？,相殺,撃墜,防衛,打破,A
+『Pokémon GO』のマップ上に設置され、スワイプすると道具やタマゴを入手できるスポットの名前はどれ？,ポケストップ,ポケプレイス,ポケセン,ポケステーション,A
+1991年に発売されたソニックシリーズ第1作の『ソニック・ザ・ヘッジホッグ』はどの機種のソフト？,メガドライブ,ゲームボーイ,セガサターン,バーチャルボーイ,A
+『ゼルダの伝説』シリーズに登場する3つのトライフォースは、「力のトライフォース」「知恵のトライフォース」とあと一つは何のトライフォース？,勇気,愛,正義,精神,A
+『世界のアソビ大全51』にも収録されている、アラビア語で「動く」を意味する言葉に由来する世界最古級のボードゲームはどれ？,マンカラ,ソリティア,チャトランガ,シャンチー,A
+『ピクミン2』でお宝として出現した際には「おかしの大車輪」と命名された、ドイツ語で「木のケーキ」という意味のお菓子はどれ？,バウムクーヘン,マカロン,ザッハトルテ,フィナンシェ,A
+『ポケットモンスター』シリーズではポケモンリーグで立ちはだかる4人のトレーナーのことを指す、仏教における東西南北の四方を守る神々のことを指す言葉はどれ？,四天王,四賢人,四聖,四皇,A
+『桃太郎電鉄』シリーズに登場する物件「桃太郎ランド」が購入できる駅はどれ？,岡山駅,大阪駅,神戸駅,広島駅,A
+『ストリートファイター』シリーズに登場するサガットはこれの使い手である、タイの国技はどれ？,ムエタイ,シラット,サバット,テコンドー,A
+1983年発売の初代『信長の野望』では信長と並んでプレイアブルキャラクターである「甲斐の虎」と呼ばれる武将はだれ？,武田信玄,上杉謙信,豊臣秀吉,伊達政宗,A
+『キングダムハーツ』ではホロウバスティオンを拠点としている、ディズニー映画『眠れる森の美女』のヴィランはだれ？,マレフィセント,アースラ,ジャファー,クルエラ,A
+『eFootball ウイニングイレブン2020』ではアドバイザーを務めた、2018年から2023年までヴィッセル神戸に所属していた元スペイン代表のサッカー選手は誰？,アンドレ・イニエスタ,リオネル・メッシ,シャビ・エルナンデス,ロベルト・バッジョ,A
+モデルは中央競馬クラシック三冠を無敗で達成した初の競走馬である、『ウマ娘 プリティーダービー』でトレセン学園生徒会長を務めるキャラクターは誰？,シンボリルドルフ,ディープインパクト,ナリタブライアン,サイレンススズカ,A
+ふるさと納税の返礼品で日本一ソフトウェアのゲームへの登場権が提供されたこともある、岐阜県で人口第3位の市はどこ？,各務原市,大垣市,関市,高山市,A
+『スプラトゥーン』のハイカラシティにあるファッションビルの名前にもなっている、南フランス発祥の魚介類のスープ料理の名前はどれ？,ブイヤベース,ボルシチ,ミネストローネ,ビシソワーズ,A
+『バイオハザード』シリーズで、アンブレラ社の工場建設により発展するものの1998年には住民の多くがゾンビ化して壊滅状態に陥った都市の名前は？,ラクーンシティ,ナイトシティ,ノヴィグラド,タルコフシティ,A
+『メタルギア』シリーズでは体力回復アイテムとして登場する、軍隊において各兵員に配給される食糧の名称はどれ？,レーション,サプライ,ポーション,ボックス,A
+『星のカービィ』シリーズで「コピー能力」が初めて登場した作品はどれ？,夢の泉の物語,スーパーデラックス,星のカービィ2,星のカービィ3,A
+『ドラゴンクエスト』シリーズの「アルミラージ」、『どうぶつの森』シリーズの「フランソワ」、『ポケットモンスター』シリーズの「ヒバニー」に共通するモチーフの動物はどれ？,ウサギ,ネコ,リス,ネズミ,A
+『ゼルダの伝説』シリーズ内の通貨単位とインドの通貨単位に共通する名称はどれ？,ルピー,ペソ,ドラクマ,リラ,A
+『龍が如く』シリーズに登場する架空の街「神室町」のモデルとなっている東京都新宿区の歓楽街はどれ？,歌舞伎町,蒲田,池袋,六本木,A
+NintendoSwitch版『スイカゲーム』で、「デコポン」と「りんご」の間の大きさのフルーツはどれ？,かき,ぶとう,もも,なし,A
+『ロックマン』シリーズに登場する、使用することで体力を全回復することができるアイテムはどれ？,E缶,W缶,F缶,Y缶,A
+シューティングゲームで、移動している敵の移動先を予測して撃つ技術のことを指す用語はどれ？,偏差撃ち,傾斜撃ち,水平撃ち,動体撃ち,A
+『ファイナルファンタジー』シリーズのタイトル画面やオープニングデモで流れることが多い、日本語で「前奏曲」という意味のタイトルの楽曲はどれ？,プレリュード,エチュード,セレナーデ,シンフォニー,A
+「誰も死ななくていい優しいRPG」というキャッチコピーで2015年に発売された、トビーフォックスがほぼ全編の製作を手がけたゲームソフトのタイトルはどれ？,UNDERTALE,MOTHER,MOON,OMORI,A
+『大乱闘スマッシュブラザーズSPECIAL』にも参戦した、赤いキャップとジャケットにデニムジーンズが特徴の『餓狼伝説』シリーズのキャラクターは誰？,テリー・ボガード,ギース・ハワード,ジョー・ヒガシ,ボブ・ウィルソン,A
+『星のカービィ』シリーズのカービィのコピー能力の1つにもなっている、相手を背後からクラッチしてブリッジして後方へ反り投げるプロレスの投げ技はどれ？,スープレックス,ラリアット,パワーボム,ヘッドロック,A
+『にゃんこ大戦争』のゲーム内通貨としてガチャや統率力回復などにしようできるアイテムはどれ？,ネコカン,マタタビ,キャッツアイ,ネコボン,A
+『天穂のサクナヒメ』のタイトル中にある「天穂」の読み方はどれ？,てんすい,あまほ,あめび,てんけい,A
+CEROレーティングマークの表記のうち、アルファベットの「C」が表記されるのは何歳以上対象？,15,14,12,13,A
+英語で「魔法をかける」という意味である、『MineCraft』において装備品に特殊効果を付与して性能を強化できるシステムの名称はどれ？,エンチャント,グラント,プロバイド,リィンフォース,A
+スーパーファミコンのコントローラで、Aボタンの色はどれ？,赤,青,黄,緑,A
+Playstation2用ソフト『ICO』を原作として、小説『ICO -霧の城-』を執筆した、その他代表作に『火車』『ブレイブ・ストーリー』なとがある作家は誰？,宮部みゆき,京極夏彦,東野圭吾,大沢在昌,A
+年に一度開催される「東京ゲームショウ」の会場となる、千葉県にある施設はどれ？,幕張メッセ,東京ドーム,国際展示場,船橋アリーナ,A
+『Fate/Grand Order』ではバーサーカーのサーヴァントとして登場する、新撰組の副長を務め、箱館戦争の末期に命を落とした人物は誰？,土方歳三,近藤勇,沖田総司,永倉新八,A
+自作で開発したゲームがNintendoSwitch用ソフトとしても発売されている、お笑いコンビ「マヂカルラブリー」で主にボケを担当する人物は誰？,野田クリスタル,野崎クリスタル,野村クリスタル,野口クリスタル,A
+『キングダムハーツ』シリーズのテーマ曲として『光』『Passion』『誓い』などの楽曲を提供しているシンガーソングライターは誰？,宇多田ヒカル,浜崎あゆみ,MISIA,安室奈美恵,A
+このゲームの世界大会優勝者である富林勇佑は実車レースにも進出している、ソニーが発売するドライビングシュミレーターゲームはどれ？,グランツーリスモ, Need for Speed,リッジレーサー, Forza Motorsport,A
+RTA in Japan 2020の「ファミコン版ドラゴンクエスト3 何でもありRTA」部門で達成された世界記録にて、意図的にバグを引き起こすために使用された方法はどれ？,ホットプレートでゲーム機本体を温める,保冷剤でゲーム機本体を冷やす,変圧器でゲーム機へ供給される電圧を落とす,ゲーム機本体の電源ケーブルをきつく縛る,A
+「ガラス玉ひとつ 落とされた」という歌い出しの、『テイルズ オブ ジ アビス』の主題歌として使用されたBUMP OF CHICKENの楽曲はどれ？,カルマ,プラネタリウム,ゼロ,パレード,A
+『ヨッシーストーリー』では食べることで100点加算される特別なフルーツとなっている、農林水産省の統計では「果実的野菜」に分類されるフルーツはどれ？,メロン,アボカド,トマト,ザクロ,A
+『ポケットモンスター』シリーズではエースバーンの「とくせい」の名称にもなっている、サッカーにおいてディフェンダーながら攻撃にも参加するポジションはどれ？,リベロ,スイーパー,ウイング,シャドー,A
+『真・三國無双』シリーズでは虎牢関の戦いで立ち塞がる強敵としておなじみの、卓越した武才で後漢末期に活躍したとされる、字を奉先といった人物は誰？,呂布,張飛,曹操,董卓,A
+『ドラゴンクエスト』シリーズの「世界樹の葉」や『ファイナルファンタジー』シリーズの「フェニックスの尾」の持つ効果はどれ？,戦闘不能状態の回復,MPの全回復,体力自動回復効果の付与,あらゆる状態異常の回復,A
+株式会社レベルファイブが制作を行った次のゲーム作品のうち、発売されたのがもっとも古いのはどれ？,イナズマイレブン,妖怪ウォッチ,ダンボール戦機,スナックワールド トレジャラーズ,A
+高嶺愛花、小早川凛子、姉ヶ崎寧々の3人のヒロインから1人を選んで恋人となれる、2009年にニンテンドーDS用ソフトとして発売された恋愛シュミレーションゲームはどれ？,ラブプラス,プリンセスメーカー,アマガミ,メモリーズオフ,A
+『プロジェクトセカイ カラフルステージ！ feat.初音ミク』で、星野一花ら4人から成る、ある流星群を名前の由来とするユニットはどれ？,Leo/need,More More Jump!,Vivid BAD SQUAD,25時、ナイトコードで。,A
+『ドンキーコング』シリーズのキャラクター、ディディーコングの服に描かれているマークはどれ？,星,月,太陽,雲,A
+『あつまれどうぶつの森』に登場する「よくみるめいが」のモデルとなった、3人の貧しい農婦の姿を描いたミレーの油彩画はどれ？,落穂拾い,晩鐘,星月夜,夜警,A
+次のゲーム機のうち、発売されたのがもっとも古いのはどれ？,セガサターン,PlayStation,NINTENDO 64,Xbox,A
+主人公のクレスとその仲間たちが魔王を倒すため様々な時代を旅する、「テイルズ オブ」シリーズの第1作目のタイトルはどれ？,テイルズ オブ ファンタジア,テイルズ オブ エターニア,テイルズ オブ ジ アビス,テイルズ オブ ザ レイズ,A
+『しゃべる!DSお料理ナビ』のソフトパッケージ表側の写真になっている、舞鶴市や呉市が発祥の地として名乗りをあげている料理はどれ？,肉じゃが,すき焼き,親子丼,茶碗蒸し,A
+わずかな高さからの落下で残機を失うシビアなゲーム性が有名な、1983年に発売された洞窟探検を題材とするゲームソフトはどれ？,スペランカー,ロードランナー,魔界村,デビルワールド,A
+『街 〜運命の交差点～』、『すばらしきこのせかい』、『CHAOS;HEAD』が物語の舞台としている東京の街はどこ？,渋谷,蒲田,浅草,池袋,A
+2011年にはTVアニメ版が放送された、秋葉原を舞台に主人公の岡部倫太郎が時間跳躍をめぐる事件に巻き込まれる物語が展開されるアドベンチャーゲームはどれ？,STEINS;GATE,CHAOS;HEAD, ROBOTICS;NOTES, CHAOS;CHILD,A
+『東方Project』作品の物語の舞台となる、日本のどこかに存在する結界で隔離された土地の名前はどれ？,幻想郷,空想郷,夢想郷,奇想郷,A
+『大乱闘スマッシュブラザーズDX』ではキャプテンファルコンのモーションを流用している、『ゼルダの伝説』シリーズの多くの作品でラスボスとなるゲルド族出身の人物は誰？,ガノンドロフ,ゴーマ,ジークロック,モリブリン,A
+『メトロイド』でサムスのジャンプ力を1.5倍にするアイテムと、『カービィ』シリーズでスターマンをコピーして得られるコピー能力に共通する名称はどれ？,ハイジャンプ,スプリング,フライング,スクリュー,A
+『アイスクライマー』では取得すると残機を1つ増やせる、日本では北海道が都道府県別生産量の1位となっている野菜はどれ？,トウモロコシ,ナス,キャベツ,トマト,A
+次のゲーム機のうち、発売されたのがもっとも古いのはどれ？,ニンテンドーDS Lite,ニンテンドーDS i,ニンテンドー3DS,ニンテンドー2DS,A
+『パワプロ』シリーズで、育成シミュレーションゲームの形式でオリジナルの選手を育てるモードの名称はどれ？,サクセス,ペナント,リーグ,ショップ,A
+『LINE:ディズニー ツムツム』で、スキルを使用していない通常状態で、同じツムをいくつ以上繋げると消すことができる？,3,4,5,6,A
+最大100人がパラシュートでフィールドに降下して最後の1人になるまで戦う、KRAFTONの子会社が2017年にリリースしたバトルロイヤルゲームはどれ？, PUBG: BATTLEGROUNDS,フォートナイト, VALORANT, Apex Legends,A
+2026年発売予定の『スーパーダンガンロンパ2×2』で、大山のぶ代、TARAKOに続き新たに日本語版モノクマの声優を演じることになったのは誰？,水田わさび,大原めぐみ,かかずゆみ,木村昴,A
+『ひぐらしのなく頃に』の 「雛見沢村」のモデルとなっている、世界遺産にも登録された合掌造りの集落でも有名な岐阜県の地域はどれ？,白川郷,白神山地,大内宿,椎原村,A
+『Among Us』で、インポスターのみが移動に使用できる設備の名称はどれ？,ベント,ダクト,チューブ,ホール,A
+『Minecraft』で、近づくと音を立てて爆発し、プレイヤーや建造物に大ダメージを与える敵はどれ？,クリーパー,ゾンビ,スライム,エンダーマン,A
+ゲームフリークの社員である西野弘二がモデルである、『ポケットモンスター』シリーズのぜんこくずかんNo.0143のポケモンはどれ？,カビゴン,ミュウツー,フーディン,エビワラー,A
+2006年発売の『Wii Sports』に収録されている5つのスポーツとは、テニス、ベースボール、ボウリング、ゴルフとあと一つはどれ？,ボクシング,バスケットボール,アーチェリー,フットサル,A
+投げ銭は「ビッツ」という仮想通貨で行われる、ゲームに関するコンテンツが豊富なAmazon傘下のライブストリーミングサービスはどれ？,Twitch,SHOWROOM,BIGO LIVE,Mirrative,A
+任天堂の看板キャラクターである「マリオ」が初登場した作品はどれ？,ドンキーコング,マリオブラザーズ,スーパーマリオブラザーズ,ヨッシーのたまご,A
+『スーパーマリオ』シリーズに登場するマリオの弟の名前はどれ？,ルイージ,ワリオ,ピーチ,ヨッシー,A
+『MineCraft』では石炭または木炭と棒をクラフトして入手できる、漢字では「松明」と表記する道具はどれ？,たいまつ,ろうそく,くわ,つるはし,A
+メインテーマ曲『英雄の証』は東京五輪2020の開会式でも使用された、CAPCOMが発売するハンティングアクションゲームシリーズはどれ？,モンスターハンター,ロックマン,ストリートファイター,デビルメイクライ,A
+ゲームアプリ『パズル&ドラゴンズ』で、レアガチャ、スタミナ回復、モンスターBOXの拡張などに必要となる課金アイテムはどれ？,魔法石,オーブ,クリスタル,聖晶石,A
+次の中で、『ポケットモンスター』シリーズで「はがねタイプ」に対して効果バツグンのダメージを与えられる技のタイプはどれ？,ほのおタイプ,みずタイプ,くさタイプ,でんきタイプ,A
+『テトリス』に登場するブロックピース「テトリミノ」の形は全部で何種類？,7,6,5,8,A
+『牧場物語』シリーズでは種が安価で生育が早いことから序盤でお世話になることが多い、春の七草の1つ「スズナ」としても知られる野菜はどれ？,カブ,ダイコン,ニンジン,キャベツ,A
+『ドラゴンクエスト』シリーズでは敵に与える大ダメージの一撃の表現としておなじみの、「痛恨」の対義語はどれ？,会心,強烈,至高,絶好,A
+『スペースインベーダー』で自陣に攻め込まれるギリギリの状態では敵の攻撃を受けないバグを利用した攻略テクニックの俗称はどれ？,名古屋撃ち,東京撃ち,大阪撃ち,福岡撃ち,A
+『あつまれどうぶつの森』の「サカナ図鑑」に登録される生き物のうち唯一の両生類はどれ？,カエル,カメ,ザリガニ,サンショウウオ,A
+『ペルソナ4』では主人公の最初のペルソナとなる、日本神話で日本の国と神々を生み出した男神はどなた？,イザナギ,カグツチ,ツクヨミ,スサノオ,A
+ビデオゲームとして初めてのグッドデザイン賞を受賞したゲームソフトはどれ？,塊魂,リズム天国,パックマン,メイドインワリオ,A
+『ひぐらしのなく頃に』のシナリオを手掛けたクリエイターの名前の由来でもある、『ファイナルファンタジー』シリーズに登場する槍とジャンプを得意とするジョブはどれ？,竜騎士,モンク,赤魔道士,風水士,A
+2024年に『8番出口』の続編として配信開始されたゲームソフトのタイトルはどれ？,8番のりば,8番おりば,8番ホーム,8番階段,A
+次の中で、NINTENDO64の発売と同時に発売されたゲームソフトの1つであるのはどれ？,最強羽生将棋,スターフォックス64,バンジョーとカズーイの大冒険,マリオパーティ,A`;
+
+  async function autoLoadCSV(){ const urlParam = new URLSearchParams(location.search).get('csv') || 'quiz.csv'; try{ const res = await fetch(urlParam, {cache:'no-store'}); if(!res.ok) throw new Error('HTTP '+res.status); const txt = await res.text(); const parsed = parseCSV(txt); if(!parsed.length) throw new Error('no rows'); questions = parsed; qTotalEl.textContent = questions.length; qText.textContent = `問題データ（${urlParam}）を読み込みました。スタートボタンで開始します。`; }catch(e){ questions = parseCSV(sampleCSV); qTotalEl.textContent = questions.length; qText.textContent = `内蔵サンプル問題を使用します。スタートボタンで開始します。`; } }
+
+  // ======= Game (Virtual Coordinates) =======
+  const canvas = document.getElementById('game'); const ctx = canvas.getContext('2d'); let lastT=0;
+  const ship = { x:VW/2, y:VH-40, w:28, h:28, speedTap:520, speedStick:360 };
+  const targets = []; const letters = ['A','B','C','D']; const colors = { A:'#2b8aff', B:'#ff8a2b', C:'#4bc96f', D:'#d34bff', H:'#7a7f87' };
+
+  // 操作モード
+  let controlMode = 'tap';
+  function updateControlUI(){ const label = controlMode==='tap' ? '操作モード：タップ追従' : (controlMode==='stick-right' ? '操作モード：右スティック' : '操作モード：左スティック'); controlBtn.textContent = label; if(controlMode==='tap'){ joystickBase.classList.add('hidden'); } else { joystickBase.classList.remove('hidden'); joystickBase.classList.toggle('pos-right', controlMode==='stick-right'); joystickBase.classList.toggle('pos-left',  controlMode==='stick-left'); } }
+  controlBtn.addEventListener('click', ()=>{ controlMode = controlMode==='tap' ? 'stick-right' : (controlMode==='stick-right' ? 'stick-left' : 'tap'); updateControlUI(); });
+
+  // タップ追従用
+  let pointer = {active:false,x:0,y:0};
+
+  function resize(){ const r = canvas.getBoundingClientRect(); DPR = (window.devicePixelRatio||1); scale = Math.min(r.width / VW, r.height / VH); const cw = VW * scale, ch = VH * scale; offX = (r.width  - cw) / 2; offY = (r.height - ch) / 2; canvas.width  = Math.floor(r.width  * DPR); canvas.height = Math.floor(r.height * DPR); if(!running){ ship.x = VW/2; ship.y = VH - 40; } }
+  new ResizeObserver(resize).observe(canvas); window.addEventListener('load', resize); window.addEventListener('orientationchange', resize);
+
+  function toVirtual(clientX, clientY){ const r = canvas.getBoundingClientRect(); const x = (clientX - r.left - offX) / scale; const y = (clientY - r.top  - offY) / scale; return { x: Math.max(0, Math.min(VW, x)), y: Math.max(0, Math.min(VH, y)) }; }
+
+  function farFromShip(x,y,minDist){ const dx=x-ship.x, dy=y-ship.y; return (dx*dx+dy*dy) >= (minDist*minDist); }
+  function nonOverlap(x,y,w,h,others,margin=10){ for(const o of others){ if(x < o.x+o.w+margin && x+w+margin > o.x && y < o.y+o.h+margin && y+h+margin > o.y) return false; } return true; }
+
+  function pushMovingRect(arr, obj){ const vx = (Math.random()<.5?-1:1)*(110+Math.random()*120); const vy = (Math.random()<.5?-1:1)*(90+Math.random()*110); arr.push({...obj, vx, vy}); }
+
+  function spawnItem(kind){ const isz = 36; const maxTry=180; const minDist=140; let placed=false, tries=0; while(!placed && tries++<maxTry){ const x = 12 + Math.random()*(VW - isz - 24); const y = 12 + Math.random()*(VH - isz - 160); if(!farFromShip(x+isz/2, y+isz/2, minDist)) continue; if(!nonOverlap(x,y,isz,isz,targets,14)) continue; pushMovingRect(targets, { type:'item', kind, x, y, w:isz, h:isz }); placed=true; currentItem = kind; } if(!placed){ pushMovingRect(targets, { type:'item', kind, x: VW/2-18, y: 60, w:isz, h:isz }); currentItem = kind; } }
+
+  function spawnTargets(){ targets.length = 0; const maxTry = 200, size = 42; const minDist = 150; for(let i=0;i<4;i++){ const L = letters[i]; let placed=false, tries=0; while(!placed && tries++<maxTry){ const x = 12 + Math.random()*(VW - size - 24); const y = 12 + Math.random()*(VH - size - 160); if(!farFromShip(x+size/2, y+size/2, minDist)) continue; if(!nonOverlap(x,y,size,size,targets,14)) continue; pushMovingRect(targets, { type:'option', L, x, y, w:size, h:size }); placed=true; } if(!placed){ pushMovingRect(targets, { type:'option', L, x:i*(size+12)+10, y:20, w:size, h:size }); } }
+    const qnum = qi + 1; let hazardsToSpawn = (qnum >= 5 && qnum < 10) ? 1 : (qnum >= 10 ? 2 : 0); if(hazardsToSpawn > 0){ const hzSize = 40; let count=0; while(count<hazardsToSpawn){ let placed=false, tries=0; while(!placed && tries++<maxTry){ const x = 12 + Math.random()*(VW - hzSize - 24); const y = 12 + Math.random()*(VH - hzSize - 160); if(!farFromShip(x+hzSize/2, y+hzSize/2, minDist*0.75)) continue; if(!nonOverlap(x,y,hzSize,hzSize,targets,14)) continue; pushMovingRect(targets, { type:'hazard', x, y, w:hzSize, h:hzSize }); placed=true; count++; } if(!placed){ pushMovingRect(targets, { type:'hazard', x: 30+count*60, y: 40+count*40, w:hzSize, h:hzSize }); count++; } } }
+    currentItem = null; const qnum2 = qi + 1; if(carryItemType){ spawnItem(carryItemType); carryItemType = null; } else if(qnum2 >= 3 && Math.random() < 0.35){ const kinds = ['fifty','slow','cure']; const kind = kinds[Math.floor(Math.random()*kinds.length)]; spawnItem(kind); }
+  }
+
+  function rectRectHit(a,b){ return a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y; }
+
+  // ===== 仮想スティック（即時停止・非線形のみ） =====
+  const R_KNOB = 45; const DEAD = 0.15; const EXP = 1.5; let joyActive=false, joyX=0, joyY=0;
+  function setKnob(cx, cy){ joystickKnob.style.left = `${cx}%`; joystickKnob.style.top  = `${cy}%`; }
+  function resetKnob(){ setKnob(50,50); joyX=0; joyY=0; }
+  function handleJoyPointer(e){ const rect = joystickBase.getBoundingClientRect(); const cx = rect.width/2, cy = rect.height/2; const dx = (e.clientX - rect.left) - cx; const dy = (e.clientY - rect.top) - cy; const dist = Math.min(Math.hypot(dx,dy), R_KNOB); const angle = Math.atan2(dy,dx); const nx = Math.cos(angle) * (dist / R_KNOB); const ny = Math.sin(angle) * (dist / R_KNOB); joyX = Math.abs(nx) < DEAD ? 0 : nx; joyY = Math.abs(ny) < DEAD ? 0 : ny; setKnob(50 + joyX*40, 50 + joyY*40); }
+  joystickBase.addEventListener('pointerdown', e=>{ if(controlMode.startsWith('stick')){ joyActive=true; joystickBase.setPointerCapture(e.pointerId); handleJoyPointer(e); } });
+  joystickBase.addEventListener('pointermove', e=>{ if(joyActive && controlMode.startsWith('stick')) handleJoyPointer(e); });
+  joystickBase.addEventListener('pointerup', e=>{ if(controlMode.startsWith('stick')){ joyActive=false; joystickBase.releasePointerCapture(e.pointerId); resetKnob(); } });
+  joystickBase.addEventListener('pointercancel', ()=>{ if(controlMode.startsWith('stick')){ joyActive=false; resetKnob(); } });
+
+  function update(dt){
+    if(!running) return; if(roundFrozen) return;
+
+    if(controlMode==='tap'){
+      if(pointer.active){ const p = toVirtual(pointer.x, pointer.y); const dx = p.x - ship.x, dy = p.y - ship.y, len = Math.hypot(dx,dy); if(len>1){ ship.x += (dx/len)*ship.speedTap*dt; ship.y += (dy/len)*ship.speedTap*dt; } }
+    } else {
+      // スティック：非線形カーブで即時反映（慣性なし）
+      const inX = Math.sign(joyX) * Math.pow(Math.abs(joyX), EXP);
+      const inY = Math.sign(joyY) * Math.pow(Math.abs(joyY), EXP);
+      ship.x += inX * ship.speedStick * dt;
+      ship.y += inY * ship.speedStick * dt;
+    }
+
+    const bounds = getMoveBounds();
+    ship.x = Math.max(bounds.x, Math.min(bounds.x + bounds.w, ship.x));
+    ship.y = Math.max(bounds.y, Math.min(bounds.y + bounds.h, ship.y));
+
+    for(const t of targets){ t.x += t.vx*dt*slowFactor; t.y += t.vy*dt*slowFactor; if(t.x < 8 || t.x+t.w > VW-8){ t.vx*=-1; t.x = Math.max(8, Math.min(VW-8-t.w, t.x)); } if(t.y < 8 || t.y+t.h > VH-28){ t.vy*=-1; t.y = Math.max(8, Math.min(VH-28-t.h, t.y)); } }
+
+    const now = performance.now(); if(now >= invincibleUntil){ for(let i=0;i<targets.length;i++){ const t = targets[i]; if(rectRectHit({x:ship.x-10,y:ship.y-12,w:22,h:26}, t)){ onShipHit(t, i); break; } } }
+  }
+
+  function onShipHit(target, index){
+    const q = questions[qi]; if(!q) return;
+    if(target.type==='item'){
+      const itemIdx = targets.indexOf(target); if(itemIdx >= 0) targets.splice(itemIdx,1); currentItem = null;
+      if(target.kind==='fifty'){
+        const options = targets.filter(t=> t.type==='option');
+        const correctLetter = (q && (q.correctShuffled||q.correct)) ? (q.correctShuffled||q.correct) : null;
+        if(correctLetter){
+          const wrongOptions = options.filter(t=> t.L !== correctLetter);
+          let lettersToKeep = [correctLetter];
+          if(wrongOptions.length >= 2){ const keepWrong = wrongOptions[Math.floor(Math.random()*wrongOptions.length)].L; lettersToKeep.push(keepWrong); }
+          for(let i=targets.length-1;i>=0;i--){ const t = targets[i]; if(t.type==='option' && !lettersToKeep.includes(t.L)){ targets.splice(i,1); } }
+        }
+        showEffect('50:50 発動');
+      } else if(target.kind==='slow'){
+        slowFactor = 0.25; showEffect('SLOW 発動');
+      } else if(target.kind==='cure'){
+        if(lives < MAX_LIVES){ setLives(lives + 1); } if(lifePill){ lifePill.classList.add('pulse'); setTimeout(()=> lifePill.classList.remove('pulse'), 1000); }
+        showEffect('CURE 発動');
+      }
+      return;
+    }
+    if(target.type==='hazard'){
+      streak = 0; setLives(lives-1); if (typeof index === 'number' && index >= 0) { targets.splice(index, 1); }
+      invincibleUntil = performance.now() + 900; flashOnce(); if(lives<=0){ endGame(false); } return;
+    }
+    if(target.L === (q.correctShuffled || q.correct)){
+      streak += 1; const bonus = Math.max(0, (streak-1) * 50); addScore(100 + bonus);
+      awaitingConfirm = true; resultTitle.textContent = '正解！'; resultDesc.textContent = (bonus>0) ? `100 + 連続ボーナス${bonus}点` : '100点'; resultPanel.classList.add('show');
+    } else {
+      streak = 0; setLives(lives - 1); targets.splice(index, 1); invincibleUntil = performance.now() + 900; flashOnce(); if(lives <= 0){ endGame(false); }
+    }
+  }
+
+  function flashOnce(){ flash.classList.add('show'); setTimeout(()=> flash.classList.remove('show'), 110); }
+  function showEffect(txt){ effectMsgText = txt; effectMsgUntil = performance.now() + 1400; }
+
+  function draw(){
+    ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,canvas.width,canvas.height);
+    const s = scale * DPR; ctx.setTransform(s,0,0,s, offX*DPR, offY*DPR);
+
+    // 背景（星）
+    const w = VW, h = VH; ctx.globalAlpha = .25; ctx.fillStyle = '#bcdcff'; for(let i=0;i<30;i++) ctx.fillRect((i*37%w),(i*73%h),2,2); ctx.globalAlpha = 1;
+
+    // 移動可能エリア
+    const b = getMoveBounds(); ctx.save(); ctx.lineWidth = 2; ctx.setLineDash([6,6]); ctx.strokeStyle = 'rgba(142,230,255,0.75)'; ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.setLineDash([]); if(!running && showMoveHintPreGame){ ctx.font = 'bold 14px system-ui'; ctx.fillStyle = 'rgba(200,230,255,0.9)'; ctx.textAlign = 'center'; ctx.fillText('この枠内を移動', b.x + b.w/2, b.y - 10); } ctx.restore();
+
+    // ターゲット
+    if (running) { ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='bold 16px system-ui'; for(const t of targets){ if(t.type==='hazard'){ ctx.fillStyle = colors.H; ctx.fillRect(t.x,t.y,t.w,t.h); ctx.fillStyle = '#0b0f20'; ctx.fillText('■', t.x+t.w/2, t.y+t.h/2); } else if(t.type==='item'){ ctx.beginPath(); ctx.arc(t.x + t.w/2, t.y + t.h/2, Math.min(t.w,t.h)/2, 0, Math.PI*2); ctx.closePath(); ctx.fillStyle = (t.kind==='fifty') ? '#ffe08a' : (t.kind==='slow' ? '#8ae0ff' : '#ffc0cb'); ctx.fill(); ctx.fillStyle = '#0b0f20'; ctx.font = 'bold 14px system-ui'; const label = (t.kind==='fifty') ? '50' : (t.kind==='slow' ? 'S' : '❤️'); ctx.fillText(label, t.x+t.w/2, t.y+t.h/2); ctx.font = 'bold 16px system-ui'; } else { ctx.fillStyle = colors[t.L]; ctx.fillRect(t.x,t.y,t.w,t.h); ctx.fillStyle = '#0b0f20'; ctx.fillText(t.L, t.x+t.w/2, t.y+t.h/2); } } }
+
+    // 自機
+    ctx.save(); ctx.translate(ship.x, ship.y); const now = performance.now(); if(now < invincibleUntil && Math.floor(now/120)%2===0){ ctx.globalAlpha = 0.35; } ctx.fillStyle = '#a9d2ff'; ctx.beginPath(); ctx.moveTo(0,-12); ctx.lineTo(12,12); ctx.lineTo(-12,12); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; ctx.restore();
+
+    // 効果テキスト
+    if(running && performance.now() < effectMsgUntil){ ctx.save(); ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='bold 18px system-ui'; ctx.fillStyle='rgba(20,30,60,0.85)'; const cx = VW/2, cy = 30; const wtxt = ctx.measureText(effectMsgText).width + 24; ctx.fillRect(cx - wtxt/2, cy-18, wtxt, 30); ctx.strokeStyle='#44aaff'; ctx.lineWidth=2; ctx.strokeRect(cx - wtxt/2, cy-18, wtxt, 30); ctx.fillStyle='#cfe7ff'; ctx.fillText(effectMsgText, cx, cy-3); ctx.restore(); }
+
+    // カウントダウン
+    if(running && roundFrozen){ const elapsed = performance.now() - countdownStartMs; const remain = COUNTDOWN_MS - elapsed; let text = ''; if (remain > 2000) text = '3'; else if (remain > 1000) text = '2'; else if (remain > 0) text = '1'; else if (remain > -500) text = 'START!'; if (text) { ctx.save(); ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font = (text==='START!' ? 'bold 40px system-ui' : 'bold 56px system-ui'); ctx.fillStyle = 'rgba(10,20,40,0.9)'; const wtxt = ctx.measureText(text).width + 36; ctx.fillRect(VW/2 - wtxt/2, VH/2 - 34, wtxt, 68); ctx.strokeStyle = '#44aaff'; ctx.lineWidth = 3; ctx.strokeRect(VW/2 - wtxt/2, VH/2 - 34, wtxt, 68); ctx.fillStyle = '#cfe7ff'; ctx.fillText(text, VW/2, VH/2 + 4); ctx.restore(); } if (remain <= -500) { roundFrozen = false; invincibleUntil = performance.now() + 900; } }
+  }
+
+  function loop(ts){ const dt = Math.min(.033,(ts-lastT)/1000||0); lastT = ts; if(running && !awaitingConfirm) update(dt); draw(); requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+
+  function proceedNext(){ const leftover = targets.find(t=>t.type==='item'); carryItemType = leftover ? leftover.kind : null; resultPanel.classList.remove('show'); awaitingConfirm=false; loadQuestion(qi+1); startRoundWithCountdown(); }
+  nextBtn.addEventListener('click', (e)=>{ e.preventDefault(); proceedNext(); });
+  resultPanel.addEventListener('click', ()=>{ if(resultPanel.classList.contains('show')) proceedNext(); });
+  document.addEventListener('pointerdown', ()=>{ if(resultPanel.classList.contains('show')) proceedNext(); }, {passive:true});
+
+  function startRoundWithCountdown(){ slowFactor = 1; spawnTargets(); roundFrozen = true; countdownStartMs = performance.now(); resetKnob(); }
+
+  function shuffleQuestions(arr){
+    for(let i = arr.length - 1; i > 0; i--){
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+  }
+
+  function startGame(){shuffleQuestions(questions); if(!questions.length){ return; } targets.length = 0; carryItemType = null; currentItem = null; slowFactor = 1; effectMsgText = ''; effectMsgUntil = 0; setScore(0); setLives(3); streak=0; loadQuestion(0); running = true; showMoveHintPreGame = false; startRoundWithCountdown(); }
+
+  function endGame(cleared){ running=false; awaitingConfirm=false; targets.length = 0; currentItem = null; carryItemType = null; slowFactor = 1; effectMsgText = ''; effectMsgUntil = 0; roundFrozen = false; canRetryAt = performance.now() + 800; overlay.classList.add('show'); resetKnob(); document.getElementById('ovTitle').textContent = cleared ? 'クリア！' : 'ゲームオーバー'; ovScore.textContent = String(score); ovDetail.textContent = cleared ? 'お見事！全問突破しました。' : 'また挑戦してね。'; }
+
+  document.getElementById('startBtn').addEventListener('click', ()=>{ if(!running){ startGame(); }});
+  document.getElementById('retryBtn').addEventListener('click', (e)=>{ e.stopPropagation(); if(performance.now() < canRetryAt) return; overlay.classList.remove('show'); startGame(); });
+
+  // 画面タッチ＆タップ追従
+  canvas.addEventListener('pointerdown', e=>{ if(controlMode==='tap'){ pointer.active=true; pointer.x=e.clientX; pointer.y=e.clientY; } });
+  canvas.addEventListener('pointermove', e=>{ if(controlMode==='tap' && pointer.active){ pointer.x=e.clientX; pointer.y=e.clientY; } });
+  window.addEventListener('pointerup', ()=>{ pointer.active=false; });
+  // iOSメニュー抑止の保険（長押しでも出さない）
+  window.addEventListener('contextmenu', e=> e.preventDefault());
+  document.addEventListener('selectstart', e=> e.preventDefault());
+  document.addEventListener('gesturestart', e=> e.preventDefault());
+  // ※touchstartでのpreventDefaultはボタンのclick合成を阻害するため削除（CSSの user-select:none で対処）
+
+  // Self tests（抜粋）
+  (function runTests(){
+    console.assert(parseCSV(`Q1,A,B,C,D,A
+Q2,a,b,c,d,B`).length===2, 'parseCSV: unix');
+    console.assert(parseCSV(`Q1,A,B,C,D,A
+Q2,a,b,c,d,B
+`).length===2, 'parseCSV: win');
+    console.assert(parseCSV(`﻿Q1,A,B,C,D,A`).length===1, 'parseCSV: BOM');
+  })();
+
+  updateControlUI();
+  autoLoadCSV();
+</script>
+</body>
+</html>
